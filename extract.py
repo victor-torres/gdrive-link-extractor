@@ -1,5 +1,6 @@
 import os.path
 import pickle
+import csv
 
 from google.auth.transport.requests import Request
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -8,11 +9,9 @@ from googleapiclient.errors import HttpError
 
 # --- Configuration ---
 # If modifying these scopes, delete the file token.pickle.
-# These scopes grant read-only access to Drive and full access to Sheets
-# (to create and write to the report).
+# This scope grants read-only access to Drive.
 SCOPES = [
-    'https://www.googleapis.com/auth/drive.readonly',
-    'https://www.googleapis.com/auth/spreadsheets'
+    'https://www.googleapis.com/auth/drive.readonly'
 ]
 
 def authenticate():
@@ -145,54 +144,36 @@ def get_drive_files(service, user_email):
         print(f'An error occurred while fetching files: {error}')
         return None
 
-def create_and_update_spreadsheet(service, data):
+def write_report_to_csv(data):
     """
-    Creates a new Google Sheet and populates it with the collected file data.
+    Writes the collected file data to a local CSV file.
     
     Args:
-        service: An authorized Google Sheets API service object.
         data: A list of lists containing the file data to write.
     """
+    filename = "google_drive_report.csv"
+    header = ['File Name', 'File Path', 'Link to File', 'File Type', 'Owner(s)', 'Shared With (Role)']
+    
+    print(f"\nWriting data to local file: {filename}...")
     try:
-        # 1. Create a new spreadsheet
-        spreadsheet_body = {
-            'properties': {
-                'title': 'Google Drive File Report'
-            }
-        }
-        print("\nCreating a new Google Sheet named 'Google Drive File Report'...")
-        spreadsheet = service.spreadsheets().create(body=spreadsheet_body, fields='spreadsheetId,spreadsheetUrl').execute()
-        spreadsheet_id = spreadsheet.get('spreadsheetId')
-        sheet_url = spreadsheet.get('spreadsheetUrl')
-        print(f"Spreadsheet created successfully! You can access it at: {sheet_url}")
+        with open(filename, 'w', newline='', encoding='utf-8') as csvfile:
+            writer = csv.writer(csvfile)
+            # Write the header row
+            writer.writerow(header)
+            # Write the data rows
+            writer.writerows(data)
+        print(f"Successfully created report: {filename}")
+    except IOError as e:
+        print(f"Error writing to file: {e}")
 
-        # 2. Prepare the data with the new header and write it to the sheet
-        header = [['File Name', 'File Path', 'Link to File', 'File Type', 'Owner(s)', 'Shared With (Role)']]
-        body = {
-            'values': header + data
-        }
-        
-        print("Writing data to the sheet...")
-        result = service.spreadsheets().values().update(
-            spreadsheetId=spreadsheet_id,
-            range='A1',
-            valueInputOption='USER_ENTERED',
-            body=body
-        ).execute()
-        
-        print(f"{result.get('updatedCells')} cells updated. Report is ready!")
-
-    except HttpError as error:
-        print(f'An error occurred while creating the spreadsheet: {error}')
 
 def main():
     """
     Main function to orchestrate the authentication, file fetching,
-    and spreadsheet creation process.
+    and local report creation.
     """
     creds = authenticate()
     drive_service = build('drive', 'v3', credentials=creds)
-    sheets_service = build('sheets', 'v4', credentials=creds)
 
     # Get the authenticated user's email address to check for ownership
     print("Fetching user's email address...")
@@ -204,7 +185,7 @@ def main():
     file_list = get_drive_files(drive_service, user_email)
 
     if file_list:
-        create_and_update_spreadsheet(sheets_service, file_list)
+        write_report_to_csv(file_list)
 
 if __name__ == '__main__':
     main()
